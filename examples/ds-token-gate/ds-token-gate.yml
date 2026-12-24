@@ -1,0 +1,17 @@
+name: DS Token Gate (Diff-Hunk Ratchet)
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  ds-token-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check added UI diff hunks against tokens.css whitelist
+        run: node scripts/check-ds-tokens.mjs --tokens src/tokens.css --base origin/${{ github.base_ref }}
