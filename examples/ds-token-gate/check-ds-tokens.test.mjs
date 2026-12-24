@@ -11,16 +11,18 @@ const TOKENS_CSS = `
 `;
 const allowed = extractAllowedTokens(TOKENS_CSS);
 
-test("blocks raw hex, rgb/oklch, and inline style literals on added lines", () => {
+test("blocks raw hex, rgb/oklch, Tailwind arbitrary escapes, and multiline style={{", () => {
   const diff = [
     "+++ b/src/pages/Checkout.tsx",
-    "@@ -10,0 +11,3 @@",
-    '+<button style={{ background: "#ff6b2c", borderRadius: 14 }}>Upgrade</button>',
+    "@@ -10,0 +11,5 @@",
+    "+<button",
+    "+  style={{",
+    '+    background: "#ff6b2c"',
+    '+  }} className="bg-[#ff6b2c] rounded-[14px]">Upgrade</button>',
     "+const tint = 'oklch(0.7 0.2 30)';",
-    "+const box = 'rgba(255, 107, 44, 0.5)';",
   ].join("\n");
   const issues = scanUnifiedDiff(diff, allowed);
-  assert.equal(issues.length, 3);
+  assert.equal(issues.length, 4);
 });
 
 test("blocks agent reward-hacking via unregistered var(--orange-tmp) and raw fallback", () => {

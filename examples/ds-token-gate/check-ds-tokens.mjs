@@ -1,22 +1,24 @@
 #!/usr/bin/env node
 /**
- * Diff-hunk Design System Token Gate (Brownfield-Safe CI / Pre-Merge Check)
+ * Diff-hunk Design System Token Gate (Brownfield-Safe 80/20 CI Ratchet)
  *
  * Scans ONLY newly added lines (`+` lines from `git diff -U0`) in touched UI files
- * so you can drop this into a messy 200-file legacy repo without breaking old code.
+ * so you can drop this into a messy legacy repo without breaking untouched code.
+ * Complements (does not replace) full AST linters like Stylelint / ESLint.
  *
- * Blocks:
+ * Blocks on added lines:
  *  1. Raw color literals (#hex, rgb/rgba, hsl/hsla, oklch) outside tokens.css
- *  2. Inline style literals (style={{ ... }} with raw px/colors)
- *  3. Unregistered CSS variables (e.g. agent reward-hacking `var(--orange-tmp)`)
- *     not present in the canonical tokens.css whitelist.
+ *  2. Tailwind arbitrary color/radius/spacing escapes (bg-[#...], rounded-[14px], p-[12px])
+ *  3. Inline style blocks (both single-line and multiline `style={{`)
+ *  4. Unregistered CSS variables (`var(--orange-tmp)`) & raw color fallbacks (`var(--ok, #ff6b2c)`)
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const RAW_COLOR_RE = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch)\s*\(/i;
-const INLINE_STYLE_LITERAL_RE = /style=\{\{[^}]*(?:#[0-9a-f]{3,8}|borderRadius\s*:\s*\d|padding\s*:\s*["'\d])/i;
+const RAW_COLOR_RE = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|color-mix)\s*\(/i;
+const TAILWIND_ARBITRARY_RE = /\b(?:bg|text|border|ring|fill|stroke|rounded|p|px|py|m|mx|my|gap)-\[(?:#[0-9a-f]{3,8}|[0-9.]+(?:px|rem)|(?:rgb|hsl|oklch)[^\]]+)\]/i;
+const INLINE_STYLE_OPEN_RE = /\bstyle\s*=\s*\{\{/;
 const CSS_VAR_USE_RE = /var\(\s*(--[a-z0-9-]+)\s*(?:,([^)]+))?\)/gi;
 const UI_EXT_RE = /\.(?:tsx|jsx|css|scss|vue|svelte|astro)$/i;
 const ALLOWLIST_PATH_RE = /(?:tokens\.css$|\.test\.|\.spec\.|\.stories\.|\/charts\/|\/svg-icons\/)/i;
@@ -31,14 +33,14 @@ export function checkAddedLine(line, lineNo, file, allowedTokens) {
   if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*")) {
     return issues;
   }
-  // Ignore URL hashes like href="#contact" or url(#grad)
   const sanitized = line.replace(/(?:href|to|url)\s*=\s*["']#[^"']*["']/gi, "").replace(/url\(#[^)]+\)/gi, "");
-
-  // Strip var(...) fallbacks before raw color check so fallback violations are reported cleanly once
   const withoutVarFallbacks = sanitized.replace(CSS_VAR_USE_RE, "var($1)");
 
-  if (INLINE_STYLE_LITERAL_RE.test(sanitized)) {
-    issues.push(`${file}:${lineNo} — inline style literal bypasses design tokens`);
+  if (INLINE_STYLE_OPEN_RE.test(sanitized)) {
+    issues.push(`${file}:${lineNo} — inline style={{...}} bypasses design tokens (single or multiline)`);
+  }
+  if (TAILWIND_ARBITRARY_RE.test(sanitized)) {
+    issues.push(`${file}:${lineNo} — Tailwind arbitrary value bypasses design tokens`);
   } else if (RAW_COLOR_RE.test(withoutVarFallbacks)) {
     issues.push(`${file}:${lineNo} — raw color literal outside tokens.css`);
   }
@@ -80,7 +82,6 @@ export function scanUnifiedDiff(diffText, allowedTokens) {
   return issues;
 }
 
-// CLI entrypoint: node check-ds-tokens.mjs --tokens src/tokens.css [--base origin/main]
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"))) {
   const args = process.argv.slice(2);
   const tokIdx = args.indexOf("--tokens");
